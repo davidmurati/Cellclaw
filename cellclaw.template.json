@@ -1,0 +1,17 @@
+{
+  "llm": {
+    "model": "<TU_OPENROUTER_MODEL>",
+    "apiKey": "<TU_OPENROUTER_API_KEY>",
+    "maxTokens": 4096,
+    "temperature": 0.5
+  },
+  "telegram": {
+    "token": "<TU_TELEGRAM_BOT_TOKEN>",
+    "allowFrom": ["<TU_CHAT_ID>"]
+  },
+  "workspace": "~/.cellclaw/workspace",
+  "memory": {
+    "maxHistory": 30,
+    "persistPath": "~/.cellclaw/history"
+  }
+}

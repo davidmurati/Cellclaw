@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">CellClaw Companion</string>
+    <string name="accessibility_description">Servicio que permite a CellClaw interactuar con la interfaz del dispositivo automáticamente (toques, deslizamientos y lectura de pantalla).</string>
+</resources>

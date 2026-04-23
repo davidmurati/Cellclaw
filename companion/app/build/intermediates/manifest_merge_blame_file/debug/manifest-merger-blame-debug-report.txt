@@ -1,0 +1,71 @@
+1<?xml version="1.0" encoding="utf-8"?>
+2<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+3    package="com.openclaw.companion"
+4    android:versionCode="1"
+5    android:versionName="1.0" >
+6
+7    <uses-sdk
+8        android:minSdkVersion="21"
+9        android:targetSdkVersion="33" />
+10
+11    <uses-permission android:name="android.permission.INTERNET" />
+11-->C:\Users\Dell Latitude E5470\Desktop\OpenClawCell\CellClaw\companion\app\src\main\AndroidManifest.xml:4:5-67
+11-->C:\Users\Dell Latitude E5470\Desktop\OpenClawCell\CellClaw\companion\app\src\main\AndroidManifest.xml:4:22-64
+12
+13    <application
+13-->C:\Users\Dell Latitude E5470\Desktop\OpenClawCell\CellClaw\companion\app\src\main\AndroidManifest.xml:6:5-35:19
+14        android:allowBackup="true"
+14-->C:\Users\Dell Latitude E5470\Desktop\OpenClawCell\CellClaw\companion\app\src\main\AndroidManifest.xml:7:9-35
+15        android:debuggable="true"
+16        android:extractNativeLibs="true"
+17        android:icon="@android:drawable/ic_menu_manage"
+17-->C:\Users\Dell Latitude E5470\Desktop\OpenClawCell\CellClaw\companion\app\src\main\AndroidManifest.xml:8:9-56
+18        android:label="@string/app_name"
+18-->C:\Users\Dell Latitude E5470\Desktop\OpenClawCell\CellClaw\companion\app\src\main\AndroidManifest.xml:9:9-41
+19        android:supportsRtl="true"
+19-->C:\Users\Dell Latitude E5470\Desktop\OpenClawCell\CellClaw\companion\app\src\main\AndroidManifest.xml:10:9-35
+20        android:theme="@android:style/Theme.DeviceDefault.Light" >
+20-->C:\Users\Dell Latitude E5470\Desktop\OpenClawCell\CellClaw\companion\app\src\main\AndroidManifest.xml:11:9-65
+21        <activity
+21-->C:\Users\Dell Latitude E5470\Desktop\OpenClawCell\CellClaw\companion\app\src\main\AndroidManifest.xml:13:9-20:20
+22            android:name="com.openclaw.companion.MainActivity"
+22-->C:\Users\Dell Latitude E5470\Desktop\OpenClawCell\CellClaw\companion\app\src\main\AndroidManifest.xml:14:13-41
+23            android:exported="true" >
+23-->C:\Users\Dell Latitude E5470\Desktop\OpenClawCell\CellClaw\companion\app\src\main\AndroidManifest.xml:15:13-36
+24            <intent-filter>
+24-->C:\Users\Dell Latitude E5470\Desktop\OpenClawCell\CellClaw\companion\app\src\main\AndroidManifest.xml:16:13-19:29
+25                <action android:name="android.intent.action.MAIN" />
+25-->C:\Users\Dell Latitude E5470\Desktop\OpenClawCell\CellClaw\companion\app\src\main\AndroidManifest.xml:17:17-69
+25-->C:\Users\Dell Latitude E5470\Desktop\OpenClawCell\CellClaw\companion\app\src\main\AndroidManifest.xml:17:25-66
+26
+27                <category android:name="android.intent.category.LAUNCHER" />
+27-->C:\Users\Dell Latitude E5470\Desktop\OpenClawCell\CellClaw\companion\app\src\main\AndroidManifest.xml:18:17-77
+27-->C:\Users\Dell Latitude E5470\Desktop\OpenClawCell\CellClaw\companion\app\src\main\AndroidManifest.xml:18:27-74
+28            </intent-filter>
+29        </activity>
+30
+31        <service
+31-->C:\Users\Dell Latitude E5470\Desktop\OpenClawCell\CellClaw\companion\app\src\main\AndroidManifest.xml:22:9-33:19
+32            android:name="com.openclaw.companion.ClawAccessibilityService"
+32-->C:\Users\Dell Latitude E5470\Desktop\OpenClawCell\CellClaw\companion\app\src\main\AndroidManifest.xml:23:13-53
+33            android:exported="true"
+33-->C:\Users\Dell Latitude E5470\Desktop\OpenClawCell\CellClaw\companion\app\src\main\AndroidManifest.xml:24:13-36
+34            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" >
+34-->C:\Users\Dell Latitude E5470\Desktop\OpenClawCell\CellClaw\companion\app\src\main\AndroidManifest.xml:25:13-79
+35            <intent-filter>
+35-->C:\Users\Dell Latitude E5470\Desktop\OpenClawCell\CellClaw\companion\app\src\main\AndroidManifest.xml:26:13-28:29
+36                <action android:name="android.accessibilityservice.AccessibilityService" />
+36-->C:\Users\Dell Latitude E5470\Desktop\OpenClawCell\CellClaw\companion\app\src\main\AndroidManifest.xml:27:17-92
+36-->C:\Users\Dell Latitude E5470\Desktop\OpenClawCell\CellClaw\companion\app\src\main\AndroidManifest.xml:27:25-89
+37            </intent-filter>
+38
+39            <meta-data
+39-->C:\Users\Dell Latitude E5470\Desktop\OpenClawCell\CellClaw\companion\app\src\main\AndroidManifest.xml:30:13-32:72
+40                android:name="android.accessibilityservice"
+40-->C:\Users\Dell Latitude E5470\Desktop\OpenClawCell\CellClaw\companion\app\src\main\AndroidManifest.xml:31:17-60
+41                android:resource="@xml/accessibility_service_config" />
+41-->C:\Users\Dell Latitude E5470\Desktop\OpenClawCell\CellClaw\companion\app\src\main\AndroidManifest.xml:32:17-69
+42        </service>
+43    </application>
+44
+45</manifest>

@@ -1,0 +1,3 @@
+com.openclaw.companion:xml/accessibility_service_config = 0x7f020000
+com.openclaw.companion:string/app_name = 0x7f010001
+com.openclaw.companion:string/accessibility_description = 0x7f010000

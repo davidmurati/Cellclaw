@@ -1,0 +1,41 @@
+=========================================================
+      LISTA DEFINITIVA DE PERMISOS PARA CELLCLAW
+=========================================================
+
+Para que la IA tenga control TOTAL y pueda tocar la pantalla, leer la interfaz y operar sin bloqueos, debes activar TODO lo que aplique de la siguiente lista dentro de las "Opciones de Desarrollador" de tu celular.
+
+(Nota: Algunas opciones dependen de si tu teléfono es Xiaomi, Samsung, Motorola, Oppo, etc. Si no encuentras una, no te preocupes, aplica las que sí aparezcan).
+
+1. PERMISOS OBLIGATORIOS (Todos los Android):
+   [ ] Depuración por USB:
+       (Permite la primera conexión y abrir puertos).
+       
+   [ ] Forzar el ajuste de tamaño de las actividades (Force activities to be resizable):
+       (Obligatorio para que funcione el modo "Pantalla Dividida" (Background) sin errores).
+
+2. AJUSTES DE SEGURIDAD (Obligatorio en Xiaomi, Redmi, Poco):
+   [ ] Depuración USB (Ajustes de seguridad):
+       (Este es el MÁS IMPORTANTE. Si no está activado, saldrá el error "INJECT_EVENTS". Permite a ADB enviar clics por ti. Requiere cuenta Mi y a veces tarjeta SIM).
+       
+   [ ] Instalar vía USB:
+       (Para que CellClaw pueda instalar o actualizar apps si se lo pides y no tire error).
+
+3. AJUSTES DE SEGURIDAD (Oppo, Realme, OnePlus, Vivo):
+   [ ] Desactivar monitoreo de permisos (Disable Permission Monitoring):
+       (Evita que el sistema bloquee al "dedo fantasma" de ADB a los 10 minutos por considerarlo sospechoso).
+
+4. PERMISOS DESDE APLICACIONES:
+   [ ] Termux -> Mostrar sobre otras aplicaciones (Draw over other apps):
+       (Asegura que el proceso de Node.js no muera cuando Termux está en segundo plano).
+       
+   [ ] Termux -> Sin restricciones de Batería (Battery Optimization -> Unrestricted):
+       (Fundamental. Si Android suspende Termux para ahorrar batería, CellClaw se apagará y perderás la conexión).
+
+=========================================================
+RESUMEN DE PREPARACIÓN DE PC:
+Recuerda que una vez que todo en esta lista esté activado, solo debes conectar el teléfono por USB a la PC y escribir en el CMD:
+> adb tcpip 5555
+
+Y luego en Termux ejecutar:
+$ claw adb-cable
+=========================================================

@@ -1,0 +1,788 @@
+#!/usr/bin/env bash
+# =====================================================================
+#  🦞  claw — Gestor de CellClaw para Termux
+#  Uso: claw <comando> [opciones]
+# =====================================================================
+
+# Asegurar que los comandos Android estén disponibles
+export PATH="$HOME/bin:$PATH:/system/bin:/system/xbin:/vendor/bin"
+
+CYAN='\033[0;36m'
+GREEN='\033[0;32m'
+YELLOW='\033[0;33m'
+RED='\033[0;31m'
+BOLD='\033[1m'
+NC='\033[0m'
+BG_CYAN='\033[46;30m'
+BG_GREEN='\033[42;30m'
+BG_RED='\033[41;97m'
+
+CONF="$HOME/.cellclaw/cellclaw.json"
+LOG_FILE="$HOME/.cellclaw/logs/cellclaw.log"
+ERR_FILE="$HOME/.cellclaw/logs/error.log"
+PROJECT_DIR_FILE="$HOME/.cellclaw/project_dir"
+PROJECT_DIR=""
+if [ -f "$PROJECT_DIR_FILE" ]; then
+  PROJECT_DIR="$(cat "$PROJECT_DIR_FILE")"
+fi
+
+# Auto-instalar 'claw' en el PATH si no está
+if [ -n "$PREFIX" ] && [ ! -f "$PREFIX/bin/claw" ]; then
+  SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+  if [ -f "$SELF" ]; then
+    ln -sf "$SELF" "$PREFIX/bin/claw" 2>/dev/null && chmod +x "$PREFIX/bin/claw" 2>/dev/null
+  fi
+fi
+
+# ── Helpers ───────────────────────────────────────────────────────────
+_header() {
+  echo ""
+  echo -e "${CYAN}${BOLD}  🦞  CellClaw Manager${NC}"
+  echo -e "${CYAN}  ─────────────────────${NC}"
+}
+
+_ok()   { echo -e "  ${GREEN}✔${NC}  $*"; }
+_warn() { echo -e "  ${YELLOW}⚠${NC}  $*"; }
+_err()  { echo -e "  ${RED}✖${NC}  $*"; }
+_info() { echo -e "  ${CYAN}→${NC}  $*"; }
+
+_require_conf() {
+  if [ ! -f "$CONF" ]; then
+    _err "No existe la configuración en $CONF"
+    _info "Ejecuta primero:  bash setup.sh"
+    exit 1
+  fi
+}
+
+_require_pm2() {
+  if ! command -v pm2 >/dev/null 2>&1; then
+    _err "PM2 no está instalado. Ejecuta:  npm install -g pm2"
+    exit 1
+  fi
+}
+
+_require_project() {
+  if [ -z "$PROJECT_DIR" ] || [ ! -d "$PROJECT_DIR" ]; then
+    for candidate in ~/CellClaw ~/cellclaw ~/OpenClawCell/CellClaw; do
+      if [ -f "${candidate}/pm2.config.js" ]; then
+        PROJECT_DIR="$(cd "$candidate" && pwd)"
+        mkdir -p "$(dirname "$PROJECT_DIR_FILE")"
+        echo "$PROJECT_DIR" > "$PROJECT_DIR_FILE"
+        break
+      fi
+    done
+  fi
+  if [ -z "$PROJECT_DIR" ] || [ ! -f "$PROJECT_DIR/pm2.config.js" ]; then
+    _err "No se encontró el directorio del proyecto."
+    _info "Ejecuta: bash setup.sh  (desde la carpeta de CellClaw)"
+    exit 1
+  fi
+}
+
+# Intenta activar Shizuku si no está activo. Nunca bloquea.
+_ensure_shizuku() {
+  local RPATH=""
+  for p in "$HOME/bin/rish" "/data/data/com.termux/files/usr/bin/rish"; do
+    if [ -f "$p" ]; then RPATH="$p"; break; fi
+  done
+  if command -v rish >/dev/null 2>&1; then RPATH="$(command -v rish)"; fi
+
+  if [ -z "$RPATH" ]; then
+    _warn "rish no disponible — Shizuku no configurado."
+    _info "Ejecuta: claw shizuku-setup"
+    return 1
+  fi
+
+  # Ya funciona?
+  if "$RPATH" -c "echo sz_ok" 2>/dev/null | grep -q sz_ok; then
+    _ok "Shizuku activo."
+    return 0
+  fi
+
+  # Intentar arrancar
+  local SS="/sdcard/Android/data/moe.shizuku.privileged.api/files/start.sh"
+  _info "Activando servidor Shizuku..."
+
+  # Via root
+  if su -c "echo ok" 2>/dev/null | grep -q ok; then
+    su -c "sh $SS" 2>/dev/null
+    sleep 2
+    if "$RPATH" -c "echo sz_ok" 2>/dev/null | grep -q sz_ok; then
+      _ok "Shizuku iniciado vía Root."
+      return 0
+    fi
+  fi
+
+  # Via ADB loopback
+  if command -v adb >/dev/null 2>&1; then
+    if adb devices 2>/dev/null | grep -q 'device$'; then
+      adb shell sh "$SS" 2>/dev/null
+      sleep 2
+      if "$RPATH" -c "echo sz_ok" 2>/dev/null | grep -q sz_ok; then
+        _ok "Shizuku iniciado vía ADB."
+        return 0
+      fi
+    fi
+  fi
+
+  _warn "Servidor Shizuku no pudo iniciarse automáticamente."
+  _info "Abre la app Shizuku y pulsa 'Iniciar', luego: claw shizuku-start"
+  return 1
+}
+
+_jq_set() {
+  local key="$1" val="$2"
+  python3 - "$CONF" "$key" "$val" <<'PYEOF'
+import sys, json
+path, key, val = sys.argv[1], sys.argv[2], sys.argv[3]
+with open(path) as f: cfg = json.load(f)
+keys = key.split('.')
+obj = cfg
+for k in keys[:-1]: obj = obj.setdefault(k, {})
+obj[keys[-1]] = val
+with open(path, 'w') as f: json.dump(cfg, f, indent=2, ensure_ascii=False)
+print("ok")
+PYEOF
+}
+
+_jq_get() {
+  local key="$1"
+  python3 - "$CONF" "$key" <<'PYEOF'
+import sys, json
+path, key = sys.argv[1], sys.argv[2]
+with open(path) as f: cfg = json.load(f)
+keys = key.split('.')
+obj = cfg
+for k in keys:
+    obj = obj.get(k, '')
+    if obj == '': break
+print(obj)
+PYEOF
+}
+
+# ── Comandos principales ──────────────────────────────────────────────
+
+cmd_start() {
+  _header
+  _require_conf
+  _require_pm2
+  _require_project
+
+  _ensure_shizuku || true
+  termux-wake-lock 2>/dev/null || true
+
+  cd "$PROJECT_DIR" || { _err "No se pudo entrar en $PROJECT_DIR"; exit 1; }
+
+  if pm2 list 2>/dev/null | grep -q "cellclaw.*online"; then
+    _warn "CellClaw ya está corriendo."
+    _info "Usa 'claw restart' para reiniciarlo."
+  else
+    pm2 delete cellclaw 2>/dev/null || true
+    pm2 start pm2.config.js 2>/dev/null || pm2 start index.js --name cellclaw
+    pm2 save --force 2>/dev/null
+    _ok "CellClaw iniciado."
+  fi
+  echo ""
+}
+
+cmd_stop() {
+  _require_pm2
+  pm2 stop cellclaw 2>/dev/null && _ok "CellClaw detenido." || _warn "CellClaw no estaba corriendo."
+}
+
+cmd_restart() {
+  _header
+  _require_pm2
+  _require_project
+
+  _ensure_shizuku || true
+
+  cd "$PROJECT_DIR" || true
+
+  # Borrar y re-crear desde archivo de config (más fiable que restart)
+  pm2 delete cellclaw 2>/dev/null || true
+  pm2 start pm2.config.js 2>/dev/null || pm2 start index.js --name cellclaw
+  pm2 save --force 2>/dev/null
+  _ok "CellClaw reiniciado."
+  echo ""
+}
+
+cmd_reload() {
+  _require_pm2
+  pm2 reload cellclaw 2>/dev/null && _ok "CellClaw recargado." || cmd_restart
+}
+
+cmd_status() {
+  _require_pm2
+  echo ""
+  pm2 show cellclaw 2>/dev/null || _warn "CellClaw no está registrado en PM2."
+  echo ""
+  if [ -f "$CONF" ]; then
+    local model api_key
+    model=$(_jq_get "llm.model")
+    api_key=$(_jq_get "llm.apiKey")
+    echo -e "  ${BOLD}Configuración actual:${NC}"
+    echo -e "  Modelo :  ${CYAN}$model${NC}"
+    echo -e "  API Key:  ${CYAN}${api_key:0:10}***${NC}"
+  fi
+  echo ""
+}
+
+cmd_logs() {
+  _require_pm2
+  local lines="${1:-50}"
+  pm2 logs cellclaw --lines "$lines" --nostream 2>/dev/null || {
+    echo -e "${YELLOW}Mostrando archivo de log directo:${NC}"
+    tail -n "$lines" "$LOG_FILE" 2>/dev/null || _warn "No hay logs todavía."
+  }
+}
+
+cmd_logs_live() {
+  _require_pm2
+  _info "Streaming de logs (Ctrl+C para salir)..."
+  pm2 logs cellclaw
+}
+
+cmd_set_model() {
+  _require_conf
+  local model="$1"
+  if [ -z "$model" ]; then
+    echo ""
+    echo -e "  ${BOLD}Modelos populares de OpenRouter:${NC}"
+    echo -e "  ${CYAN}deepseek/deepseek-chat${NC}              (DeepSeek V3)"
+    echo -e "  ${CYAN}deepseek/deepseek-r1${NC}                (DeepSeek R1)"
+    echo -e "  ${CYAN}anthropic/claude-3.5-sonnet${NC}         (Claude Sonnet)"
+    echo -e "  ${CYAN}google/gemini-2.0-flash-exp${NC}         (Gemini Flash)"
+    echo -e "  ${CYAN}meta-llama/llama-3.3-70b-instruct${NC}   (Llama 3 70B)"
+    echo -e "  ${CYAN}openai/gpt-4o-mini${NC}                  (GPT-4o Mini)"
+    echo ""
+    read -rp "  Introduce el modelo a usar: " model
+    [ -z "$model" ] && { _warn "Operación cancelada."; return; }
+  fi
+  _jq_set "llm.model" "$model" && _ok "Modelo actualizado: ${CYAN}$model${NC}"
+  _info "Aplica el cambio con:  ${YELLOW}claw reload${NC}"
+}
+
+cmd_set_key() {
+  _require_conf
+  local key="$1"
+  if [ -z "$key" ]; then
+    read -rsp "  Nueva API Key de OpenRouter (sk-or-...): " key
+    echo ""
+    [ -z "$key" ] && { _warn "Operación cancelada."; return; }
+  fi
+  _jq_set "llm.apiKey" "$key" && _ok "API Key actualizada."
+  _info "Aplica el cambio con:  ${YELLOW}claw reload${NC}"
+}
+
+cmd_set_token() {
+  _require_conf
+  local token="$1"
+  if [ -z "$token" ]; then
+    read -rsp "  Nuevo Token de Telegram Bot: " token
+    echo ""
+    [ -z "$token" ] && { _warn "Operación cancelada."; return; }
+  fi
+  _jq_set "telegram.token" "$token" && _ok "Token de Telegram actualizado."
+  _info "Aplica el cambio con:  ${YELLOW}claw restart${NC}  (el token requiere reinicio)"
+}
+
+cmd_config() {
+  _require_conf
+  echo ""
+  echo -e "  ${BOLD}Archivo:${NC} $CONF"
+  echo ""
+  cat "$CONF"
+  echo ""
+}
+
+cmd_config_edit() {
+  _require_conf
+  local editor="${EDITOR:-nano}"
+  if command -v "$editor" >/dev/null 2>&1; then
+    "$editor" "$CONF"
+    _ok "Archivo editado. Aplica con:  ${YELLOW}claw reload${NC}"
+  else
+    _err "Editor '$editor' no encontrado. Instálalo con: pkg install nano"
+  fi
+}
+
+cmd_save() {
+  _require_pm2
+  pm2 save --force && _ok "Estado de PM2 guardado."
+}
+
+cmd_clear_logs() {
+  pm2 flush cellclaw 2>/dev/null
+  > "$LOG_FILE" 2>/dev/null
+  > "$ERR_FILE" 2>/dev/null
+  _ok "Logs borrados."
+}
+
+cmd_clear_memory() {
+  local histdir="$HOME/.cellclaw/history"
+  if [ -d "$histdir" ]; then
+    rm -rf "${histdir:?}"/*
+    _ok "Memoria de conversaciones limpiada."
+  else
+    _warn "No existe directorio de historial."
+  fi
+}
+
+cmd_setup() {
+  local ss=""
+  if [ -n "$PROJECT_DIR" ] && [ -f "$PROJECT_DIR/setup.sh" ]; then
+    ss="$PROJECT_DIR/setup.sh"
+  elif [ -f "$(dirname "$0")/setup.sh" ]; then
+    ss="$(dirname "$0")/setup.sh"
+  elif [ -f "./setup.sh" ]; then
+    ss="./setup.sh"
+  fi
+  if [ -n "$ss" ]; then
+    bash "$ss"
+  else
+    _err "No se encontró setup.sh."
+  fi
+}
+
+cmd_autostart() {
+  _require_project
+  mkdir -p ~/.termux/boot
+  local bf=~/.termux/boot/start-cellclaw.sh
+
+  cat > "$bf" << EOF
+#!/data/data/com.termux/files/usr/bin/sh
+termux-wake-lock
+# Shizuku
+_S="/sdcard/Android/data/moe.shizuku.privileged.api/files/start.sh"
+[ -f "\$_S" ] && { su -c "sh \$_S" 2>/dev/null; adb shell sh "\$_S" 2>/dev/null; } || true
+# CellClaw
+cd $PROJECT_DIR 2>/dev/null || true
+pm2 resurrect 2>/dev/null || pm2 start pm2.config.js 2>/dev/null || true
+pm2 save --force 2>/dev/null || true
+EOF
+  chmod +x "$bf"
+  pm2 save --force
+  _ok "Auto-arranque configurado (con Shizuku)."
+  _info "Requiere la app 'Termux:Boot' de F-Droid."
+  echo ""
+}
+
+cmd_info() {
+  echo ""
+  echo -e "  ${BG_CYAN}  ℹ  Información del sistema  ${NC}"
+  echo ""
+  echo -e "  Node.js    : $(node -v 2>/dev/null || echo 'no instalado')"
+  echo -e "  npm        : $(npm -v 2>/dev/null || echo 'no instalado')"
+  echo -e "  PM2        : $(pm2 -v 2>/dev/null || echo 'no instalado')"
+  echo -e "  python3    : $(python3 --version 2>/dev/null || echo 'no instalado')"
+  echo -e "  adb        : $(adb version 2>/dev/null | head -1 || echo 'no instalado')"
+  echo -e "  Config     : $([ -f "$CONF" ] && echo "${GREEN}✔${NC}" || echo "${RED}✖${NC}")"
+  echo -e "  Proyecto   : ${CYAN}${PROJECT_DIR:-no configurado}${NC}"
+  echo -e "  Logs       : $LOG_FILE"
+  echo ""
+  # Shizuku
+  local rp=""
+  for p in "$HOME/bin/rish" "/data/data/com.termux/files/usr/bin/rish"; do
+    [ -f "$p" ] && { rp="$p"; break; }
+  done
+  command -v rish >/dev/null 2>&1 && rp="$(command -v rish)"
+
+  if [ -n "$rp" ] && "$rp" -c "echo ok" 2>/dev/null | grep -q ok; then
+    echo -e "  Shizuku    : ${GREEN}✔ Activo${NC} ($("$rp" -c "id" 2>/dev/null))"
+  elif [ -n "$rp" ]; then
+    echo -e "  Shizuku    : ${YELLOW}⚠ rish disponible, servidor inactivo${NC}"
+  else
+    echo -e "  Shizuku    : ${RED}✖ No configurado${NC}  (claw shizuku-setup)"
+  fi
+  echo ""
+}
+
+# ── Comandos Shizuku ──────────────────────────────────────────────────
+
+cmd_shizuku_status() {
+  _header
+  echo -e "  ${BOLD}Estado de Shizuku${NC}"
+  echo ""
+
+  if pm list packages 2>/dev/null | grep -q 'moe.shizuku.privileged.api'; then
+    _ok "App Shizuku instalada"
+  else
+    _err "App Shizuku NO instalada"
+    _info "Instala: https://shizuku.rikka.app"
+  fi
+
+  local rp=""
+  for p in "$HOME/bin/rish" "/data/data/com.termux/files/usr/bin/rish"; do
+    [ -f "$p" ] && { rp="$p"; break; }
+  done
+  command -v rish >/dev/null 2>&1 && rp="$(command -v rish)"
+
+  if [ -n "$rp" ]; then
+    _ok "rish: $rp"
+  else
+    _warn "rish no encontrado"
+    _info "Ejecuta: claw shizuku-setup"
+  fi
+
+  if [ -n "$rp" ] && "$rp" -c "echo ok" 2>/dev/null | grep -q ok; then
+    _ok "Servidor ACTIVO"
+    _info "Privilegios: $("$rp" -c "id" 2>/dev/null)"
+  else
+    _warn "Servidor INACTIVO"
+    _info "Ejecuta: claw shizuku-start"
+  fi
+  echo ""
+}
+
+cmd_shizuku_start() {
+  _header
+  _ensure_shizuku
+  echo ""
+}
+
+cmd_shizuku_stop() {
+  _header
+  echo -e "  ${BOLD}Deteniendo servidor Shizuku...${NC}"
+  echo ""
+  su -c "pkill -f 'moe.shizuku'" 2>/dev/null || \
+    adb shell am force-stop moe.shizuku.privileged.api 2>/dev/null || true
+  _ok "Señal de parada enviada."
+  echo ""
+}
+
+cmd_shizuku_setup() {
+  _header
+  echo -e "  ${BOLD}Asistente de configuración de Shizuku${NC}"
+  echo ""
+
+  local RISH_DEST="$HOME/bin/rish"
+  mkdir -p "$HOME/bin"
+
+  # Ya funciona?
+  if command -v rish >/dev/null 2>&1 && rish -c "echo ok" 2>/dev/null | grep -q ok; then
+    _ok "Shizuku ya está configurado y funcionando."
+    _info "Privilegios: $(rish -c 'id' 2>/dev/null)"
+    echo ""
+    return 0
+  fi
+
+  echo -e "  ${CYAN}Pasos:${NC}"
+  echo ""
+  echo -e "  ${BOLD}1.${NC} Abre la app Shizuku e inicia el servidor"
+  echo -e "  ${BOLD}2.${NC} En Shizuku: 'Usar en terminal' → 'Exportar rish'"
+  echo -e "  ${BOLD}3.${NC} Introduce la ruta donde se guardó"
+  echo ""
+  read -rp "  Ruta del archivo rish [Enter = /sdcard/rish]: " RISH_SRC
+  [ -z "$RISH_SRC" ] && RISH_SRC="/sdcard/rish"
+
+  if [ -f "$RISH_SRC" ]; then
+    cp "$RISH_SRC" "$RISH_DEST"
+    chmod +x "$RISH_DEST"
+    _ok "rish instalado en $RISH_DEST"
+
+    if ! echo "$PATH" | grep -q "$HOME/bin"; then
+      echo 'export PATH="$HOME/bin:$PATH"' >> ~/.bashrc
+      export PATH="$HOME/bin:$PATH"
+      _info "~/bin añadido al PATH"
+    fi
+
+    if "$RISH_DEST" -c "echo ok" 2>/dev/null | grep -q ok; then
+      _ok "¡Shizuku funcionando!"
+      _info "Privilegios: $("$RISH_DEST" -c 'id' 2>/dev/null)"
+    else
+      _warn "rish instalado pero servidor inactivo."
+      _info "Abre Shizuku y pulsa 'Iniciar'"
+    fi
+  else
+    _err "No encontrado: $RISH_SRC"
+    _info "Exporta rish desde la app Shizuku primero."
+  fi
+
+  # Alternativa ADB
+  echo ""
+  read -rp "  ¿Configurar ADB inalámbrico? [s/N]: " DO_ADB
+  if [[ "$DO_ADB" =~ ^[sS]$ ]]; then
+    echo ""
+    echo -e "  ${CYAN}1.${NC} Ajustes → Opciones de desarrollador → Depuración inalámbrica → ON"
+    echo -e "  ${CYAN}2.${NC} Pulsa 'Emparejar con código'"
+    echo ""
+    read -rp "  Puerto de emparejamiento: " PAIR_PORT
+    read -rp "  Código de emparejamiento: " PAIR_CODE
+    if [ -n "$PAIR_PORT" ] && [ -n "$PAIR_CODE" ]; then
+      adb pair "localhost:${PAIR_PORT}" "${PAIR_CODE}" 2>/dev/null && {
+        _ok "Emparejamiento exitoso"
+        read -rp "  Puerto de conexión: " CONN_PORT
+        adb connect "localhost:${CONN_PORT}" 2>/dev/null && {
+          _ok "ADB conectado"
+          adb shell sh /sdcard/Android/data/moe.shizuku.privileged.api/files/start.sh 2>/dev/null && \
+            _ok "Servidor Shizuku iniciado vía ADB"
+        }
+      } || _err "Emparejamiento fallido."
+    fi
+  fi
+  echo ""
+}
+
+# ── Help ──────────────────────────────────────────────────────────────
+
+cmd_help() {
+  _header
+  echo ""
+  echo -e "  ${BOLD}GESTIÓN DEL PROCESO${NC}"
+  echo -e "  ${GREEN}claw start${NC}             Inicia CellClaw + Shizuku"
+  echo -e "  ${GREEN}claw stop${NC}              Detiene el agente"
+  echo -e "  ${GREEN}claw restart${NC}           Reinicia el agente + Shizuku"
+  echo -e "  ${GREEN}claw reload${NC}            Recarga config sin cortar servicio"
+  echo -e "  ${GREEN}claw status${NC}            Estado del proceso + config"
+  echo -e "  ${GREEN}claw save${NC}              Guarda estado PM2 (persiste reboot)"
+  echo -e "  ${GREEN}claw autostart${NC}         Auto-inicio al encender (con Shizuku)"
+  echo ""
+  echo -e "  ${BOLD}LOGS${NC}"
+  echo -e "  ${GREEN}claw logs${NC}              Últimas 50 líneas"
+  echo -e "  ${GREEN}claw logs <N>${NC}          Últimas N líneas"
+  echo -e "  ${GREEN}claw logs-live${NC}         Stream en tiempo real"
+  echo -e "  ${GREEN}claw clear-logs${NC}        Borra logs"
+  echo ""
+  echo -e "  ${BOLD}CONFIGURACIÓN${NC}"
+  echo -e "  ${GREEN}claw set-model${NC}         Cambia modelo LLM"
+  echo -e "  ${GREEN}claw set-key${NC}           Cambia API Key"
+  echo -e "  ${GREEN}claw set-token${NC}         Cambia Token Telegram"
+  echo -e "  ${GREEN}claw config${NC}            Muestra config"
+  echo -e "  ${GREEN}claw config-edit${NC}       Editor de config"
+  echo ""
+  echo -e "  ${BOLD}MEMORIA${NC}"
+  echo -e "  ${GREEN}claw clear-memory${NC}      Borra historial"
+  echo ""
+  echo -e "  ${BOLD}ADB (controlar pantalla sin root)${NC}"
+  echo -e "  ${GREEN}claw adb-setup${NC}         Conectar ADB inalámbrico (UNA VEZ)"
+  echo -e "  ${GREEN}claw adb-status${NC}        Verificar conexión ADB"
+  echo ""
+  echo -e "  ${BOLD}SHIZUKU (opcional)${NC}"
+  echo -e "  ${GREEN}claw shizuku-status${NC}    Estado de Shizuku"
+  echo -e "  ${GREEN}claw shizuku-start${NC}     Arrancar servidor"
+  echo -e "  ${GREEN}claw shizuku-stop${NC}      Detener servidor"
+  echo -e "  ${GREEN}claw shizuku-setup${NC}     Asistente de configuración"
+  echo ""
+  echo -e "  ${BOLD}SISTEMA${NC}"
+  echo -e "  ${GREEN}claw setup${NC}             Instalador completo"
+  echo -e "  ${GREEN}claw info${NC}              Info del sistema"
+  echo ""
+}
+
+# ── ADB commands ──────────────────────────────────────────────────
+
+cmd_adb_status() {
+  _header
+  echo -e "  ${BOLD}Estado de ADB${NC}"
+  echo ""
+
+  if ! command -v adb >/dev/null 2>&1; then
+    _err "adb no instalado. Ejecuta: pkg install android-tools"
+    echo ""
+    return
+  fi
+
+  _ok "adb instalado: $(which adb)"
+
+  # Verificar conexión
+  if adb shell echo adb_ok 2>/dev/null | grep -q adb_ok; then
+    _ok "ADB conectado y funcionando"
+    local device_info
+    device_info=$(adb shell getprop ro.product.model 2>/dev/null)
+    _info "Dispositivo: $device_info"
+
+    # Verificar permisos
+    if adb shell input tap 0 0 2>/dev/null; then
+      _ok "Permiso de input (tocar pantalla) ✓"
+    fi
+    if adb shell screencap -p /dev/null 2>/dev/null; then
+      _ok "Permiso de screencap ✓"
+    fi
+  else
+    _warn "ADB NO conectado"
+    _info "Ejecuta: ${CYAN}claw adb-setup${NC}"
+  fi
+  echo ""
+}
+
+cmd_adb_setup() {
+  _header
+  echo -e "  ${BOLD}Configuración de ADB Inalámbrico${NC}"
+  echo ""
+
+  if ! command -v adb >/dev/null 2>&1; then
+    _info "Instalando android-tools..."
+    pkg install -y android-tools
+  fi
+
+  # Ya conectado?
+  if adb shell echo ok 2>/dev/null | grep -q ok; then
+    _ok "ADB ya está conectado y funcionando."
+    _info "No necesitas hacer nada más."
+    echo ""
+    return
+  fi
+
+  echo -e "  ${CYAN}Sigue estos pasos EN TU TELÉFONO:${NC}"
+  echo ""
+  echo -e "  ${BOLD}1.${NC} Abre ${BOLD}Ajustes${NC}"
+  echo -e "  ${BOLD}2.${NC} Ve a ${BOLD}Opciones de desarrollador${NC}"
+  echo -e "     (Si no aparece: Ajustes → Acerca del teléfono → toca"
+  echo -e "      'Número de compilación' 7 veces)"
+  echo -e "  ${BOLD}3.${NC} Activa ${BOLD}Depuración inalámbrica${NC} (el switch)"
+  echo -e "  ${BOLD}4.${NC} Pulsa sobre el TEXTO '${BOLD}Depuración inalámbrica${NC}'"
+  echo -e "     (no el switch, el texto)"
+  echo -e "  ${BOLD}5.${NC} Pulsa '${BOLD}Emparejar con código de emparejamiento${NC}'"
+  echo ""
+  echo -e "  ${YELLOW}Verás un diálogo con un 'Dirección IP y puerto' y un 'Código'.${NC}"
+  echo ""
+  read -rp "  [Presiona Enter cuando tengas el diálogo abierto] " _
+
+  echo ""
+  read -rp "  Dirección IP y puerto completos (ej: 192.168.1.5:37215): " PAIR_ADDR
+  read -rp "  Código de emparejamiento (6 dígitos): " PAIR_CODE
+
+  if [ -z "$PAIR_ADDR" ] || [ -z "$PAIR_CODE" ]; then
+    _err "Datos incompletos."
+    echo ""
+    return
+  fi
+
+  echo ""
+  _info "Reiniciando servidor ADB local para evitar errores..."
+  adb kill-server 2>/dev/null
+  adb start-server 2>/dev/null
+  sleep 1
+
+  _info "Emparejando con $PAIR_ADDR..."
+  local pair_output
+  pair_output=$(adb pair "$PAIR_ADDR" "$PAIR_CODE" 2>&1)
+  
+  if echo "$pair_output" | grep -q "Successfully paired"; then
+    _ok "¡Emparejamiento exitoso!"
+  elif echo "$pair_output" | grep -q "Success"; then
+    _warn "Aviso de protocolo, pero el emparejamiento probablemente funcionó."
+  else
+    _err "Emparejamiento fallido. Verifica IP, puerto y código."
+    _warn "Salida: $pair_output"
+    echo ""
+    return
+  fi
+
+  echo ""
+  echo -e "  Ahora cierra el diálogo y mira la pantalla principal de"
+  echo -e "  ${BOLD}Depuración inalámbrica${NC}."
+  echo -e "  Verás la IP y el puerto definitivos."
+  echo ""
+  read -rp "  IP y puerto de conexión (ej: 192.168.1.5:44567): " CONN_ADDR
+
+  if [ -n "$CONN_ADDR" ]; then
+    _info "Conectando a $CONN_ADDR..."
+    if adb connect "$CONN_ADDR" 2>&1 | grep -q -E "(connected|already)"; then
+      _ok "¡ADB conectado!"
+      echo ""
+      # Verificar que funciona
+      if adb shell echo ok 2>/dev/null | grep -q ok; then
+        _ok "Todo funciona. El agente puede:"
+        echo -e "     ✓ Abrir aplicaciones"
+        echo -e "     ✓ Tocar la pantalla"
+        echo -e "     ✓ Capturar screenshots"
+        echo -e "     ✓ Leer la interfaz"
+        echo -e "     ✓ Escribir texto"
+        echo -e "     ✓ Instalar/desinstalar apps"
+        echo ""
+        _info "Esta conexión se mantiene activa hasta que apagues WiFi o reinicies."
+        _info "Después de reiniciar, ejecuta: ${CYAN}claw adb-reconnect${NC}"
+        echo ""
+
+        # Guardar IP:puerto para reconexión
+        echo "$CONN_ADDR" > "$HOME/.cellclaw/adb_port"
+      fi
+    else
+      _err "No se pudo conectar a $CONN_ADDR"
+      _info "Ejecuta: 'adb connect $CONN_ADDR' para ver el error real."
+    fi
+  fi
+  echo ""
+}
+
+cmd_adb_cable() {
+  _header
+  echo -e "  ${BOLD}Conexión ADB por Cable (Localhost)${NC}"
+  echo ""
+
+  if ! command -v adb >/dev/null 2>&1; then
+    _info "Instalando android-tools..."
+    pkg install -y android-tools
+  fi
+
+  # Ya conectado?
+  if adb shell echo ok 2>/dev/null | grep -q ok; then
+    _ok "ADB ya está conectado y funcionando."
+    echo ""
+    return
+  fi
+
+  _info "Reiniciando servidor ADB local..."
+  adb kill-server 2>/dev/null
+  adb start-server 2>/dev/null
+  sleep 1
+
+  _info "Conectando a localhost:5555..."
+  if adb connect 127.0.0.1:5555 2>&1 | grep -q -E "(connected|already)"; then
+    _ok "¡ADB conectado exitosamente vía tcpip!"
+    echo ""
+    # Guardar puerto para el comando adb-reconnect
+    echo "127.0.0.1:5555" > "$HOME/.cellclaw/adb_port"
+    
+    _ok "CellClaw tiene acceso nivel sistema."
+    _info "Recuerda: si reinicias el teléfono, tendrás que repetir el"
+    _info "comando 'adb tcpip 5555' desde la PC."
+  else
+    _err "Fallo la conexión a 127.0.0.1:5555."
+    _info "¿Aseguraste ejecutar 'adb tcpip 5555' desde tu PC antes de esto?"
+  fi
+  echo ""
+}
+
+# ── Router ────────────────────────────────────────────────────────────
+
+CMD="${1:-help}"
+shift 2>/dev/null || true
+
+case "$CMD" in
+  start)          cmd_start        ;;
+  stop)           cmd_stop         ;;
+  restart)        cmd_restart      ;;
+  reload)         cmd_reload       ;;
+  status)         cmd_status       ;;
+  logs)           cmd_logs "$@"    ;;
+  logs-live)      cmd_logs_live    ;;
+  set-model)      cmd_set_model "$@" ;;
+  set-key)        cmd_set_key "$@"   ;;
+  set-token)      cmd_set_token "$@" ;;
+  config)         cmd_config       ;;
+  config-edit)    cmd_config_edit  ;;
+  save)           cmd_save         ;;
+  autostart)      cmd_autostart    ;;
+  clear-logs)     cmd_clear_logs   ;;
+  clear-memory)   cmd_clear_memory ;;
+  setup)          cmd_setup        ;;
+  info)           cmd_info         ;;
+  adb-setup)      cmd_adb_setup      ;;
+  adb-cable)      cmd_adb_cable      ;;
+  adb-status)     cmd_adb_status     ;;
+  adb-reconnect)  cmd_adb_reconnect  ;;
+  shizuku-status) cmd_shizuku_status ;;
+  shizuku-start)  cmd_shizuku_start  ;;
+  shizuku-stop)   cmd_shizuku_stop   ;;
+  shizuku-setup)  cmd_shizuku_setup  ;;
+  help|--help|-h) cmd_help         ;;
+  *)
+    _err "Comando desconocido: '$CMD'"
+    echo ""
+    cmd_help
+    exit 1
+    ;;
+esac
