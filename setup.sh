@@ -136,7 +136,18 @@ do_full_install() {
 
   # ── Paso 2: Dependencias ──────────────────────────────────────────
   echo -e "\n${YELLOW}[2/7] Instalando dependencias de Termux...${NC}"
-  pkg update -y && pkg upgrade -y
+  
+  if ! pkg update -y; then
+    echo -e "\n${YELLOW}⚠ Detectado problema con el repositorio de Termux. Intentando usar el repositorio oficial...${NC}"
+    echo "deb https://packages.termux.dev/apt/termux-main stable main" > "$PREFIX/etc/apt/sources.list"
+    if ! pkg update -y; then
+      echo -e "${RED}❌ Sigue fallando la actualización de repositorios.${NC}"
+      echo -e "${CYAN}→ Por favor, ejecuta el comando 'termux-change-repo' manualmente, selecciona 'Main repository' y luego elige un servidor diferente (por ejemplo, 'Mirrors by Grimmler' o 'Tsinghua'). Después vuelve a intentar 'bash setup.sh'.${NC}"
+      exit 1
+    fi
+  fi
+
+  pkg upgrade -y
   pkg install -y git curl wget build-essential python termux-api nodejs openssl ncurses-utils android-tools
 
   # Agregar rutas del sistema Android al PATH (am, pm, dumpsys, input, etc.)

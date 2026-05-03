@@ -41,6 +41,18 @@ function writeFile({ path: filePath, content, workspace } = {}) {
   }
 }
 
+function appendFile({ path: filePath, content, workspace } = {}) {
+  if (!filePath) return { success: false, output: 'path requerido' };
+  try {
+    const p = resolveSafe(filePath, workspace);
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.appendFileSync(p, String(content) + '\n', 'utf8');
+    return { success: true, output: `✅ Añadido en ${p}` };
+  } catch (e) {
+    return { success: false, output: e.message };
+  }
+}
+
 function listFiles({ path: dirPath, workspace } = {}) {
   try {
     const p = resolveSafe(dirPath || '.', workspace);
@@ -58,4 +70,4 @@ function listFiles({ path: dirPath, workspace } = {}) {
   }
 }
 
-module.exports = { readFile, writeFile, listFiles };
+module.exports = { readFile, writeFile, appendFile, listFiles };

@@ -318,7 +318,22 @@ const DEFINITIONS = [
     type: 'function',
     function: {
       name: 'write_file',
-      description: 'Escribe o crea un archivo con el contenido dado.',
+      description: 'Escribe o crea un archivo con el contenido dado. SOBREESCRIBE el archivo si ya existe.',
+      parameters: {
+        type: 'object',
+        properties: {
+          path:    { type: 'string' },
+          content: { type: 'string' },
+        },
+        required: ['path', 'content'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'append_file',
+      description: 'Añade contenido al final de un archivo sin sobreescribirlo. Útil para mantener registros y la memoria de experiencia.',
       parameters: {
         type: 'object',
         properties: {
@@ -574,6 +589,7 @@ async function dispatch(name, args, config) {
     // Files
     case 'read_file':   return files.readFile({ ...args, workspace: ws });
     case 'write_file':  return files.writeFile({ ...args, workspace: ws });
+    case 'append_file': return files.appendFile({ ...args, workspace: ws });
     case 'list_files':  return files.listFiles({ ...args, workspace: ws });
 
     // Web

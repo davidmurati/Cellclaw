@@ -7,8 +7,8 @@ const tools = require('../tools/index');
 const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
 
 // Límites de iteraciones
-const MAX_ITERATIONS     = 25;  // Máximo absoluto (nunca se supera)
-const SOFT_LIMIT         = 12;  // A partir de aquí, se le avisa al LLM que debe concluir
+const MAX_ITERATIONS     = 200; // Máximo absoluto (nunca se supera)
+const SOFT_LIMIT         = 150; // A partir de aquí, se le avisa al LLM que debe concluir
 const LOOP_THRESHOLD     = 3;   // Si la misma herramienta se repite N veces seguidas → bucle
 
 class AgentRuntime {
